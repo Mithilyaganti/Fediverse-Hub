@@ -2,22 +2,12 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { Post } from '@/components/Post';
+import type { PostData } from '@/types/post';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { Card } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-
-interface PostData {
-  id: string;
-  author: string;
-  content: string;
-  timestamp: string;
-  votes: number;
-  userVote?: 'up' | 'down' | null;
-  commentsCount: number;
-  platform: string;
-}
 
 interface UserData {
   username: string;
@@ -104,42 +94,6 @@ const UserProfile = () => {
     loadUserData();
   }, [username]);
 
-  const handleLike = (postId: string) => {
-    console.log(`Liked post ${postId}`);
-  };
-
-  const handleRetweet = (postId: string) => {
-    console.log(`Retweeted post ${postId}`);
-  };
-
-  const handleVote = (postId: string, voteType: 'up' | 'down') => {
-    // Update posts or replies based on current tab
-    const updateFunction = activeTab === 'posts' ? setPosts : setReplies;
-    updateFunction(prev => prev.map(post => {
-      if (post.id === postId) {
-        const currentVote = post.userVote;
-        let newVote: 'up' | 'down' | null = voteType;
-        let voteChange = 0;
-
-        if (currentVote === voteType) {
-          newVote = null;
-          voteChange = voteType === 'up' ? -1 : 1;
-        } else if (currentVote === null) {
-          voteChange = voteType === 'up' ? 1 : -1;
-        } else {
-          voteChange = voteType === 'up' ? 2 : -2;
-        }
-
-        return {
-          ...post,
-          userVote: newVote,
-          votes: post.votes + voteChange
-        };
-      }
-      return post;
-    }));
-  };
-
   if (loading) {
     return (
       <div className="min-h-screen bg-background">
@@ -211,13 +165,7 @@ const UserProfile = () => {
             <TabsContent value="posts" className="space-y-4 mt-6">
               {posts.length > 0 ? (
                 posts.map((post) => (
-                  <Post
-                    key={post.id}
-                    post={post}
-                    onVote={handleVote}
-                    onLike={handleLike}
-                    onRetweet={handleRetweet}
-                  />
+                  <Post key={post.id} post={post} />
                 ))
               ) : (
                 <Card className="p-8 text-center">
@@ -229,13 +177,7 @@ const UserProfile = () => {
             <TabsContent value="replies" className="space-y-4 mt-6">
               {replies.length > 0 ? (
                 replies.map((reply) => (
-                  <Post
-                    key={reply.id}
-                    post={reply}
-                    onVote={handleVote}
-                    onLike={handleLike}
-                    onRetweet={handleRetweet}
-                  />
+                  <Post key={reply.id} post={reply} />
                 ))
               ) : (
                 <Card className="p-8 text-center">

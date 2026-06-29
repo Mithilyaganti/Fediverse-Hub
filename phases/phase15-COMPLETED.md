@@ -49,7 +49,7 @@
 
 #### 5. **Enhanced API Endpoints** 🔗
 - **Updated:** `backend/src/controllers/queueController.js` & `backend/src/routes/queue.js`
-- **New Endpoints:**
+- **New Endpoints** (require authentication; disabled when `NODE_ENV=production`):
   - `POST /api/queue/test-content-fetch` - Test content aggregation
   - `POST /api/queue/seed-test-data` - Seed test data for development  
   - `GET /api/queue/cached-posts` - View cached posts with pagination
@@ -92,7 +92,8 @@ if (account.access_token.startsWith('fake_token_for_testing_')) {
 
 #### **Test Data Seeding** ✅
 ```bash
-curl -X POST http://localhost:3000/api/queue/seed-test-data
+curl -X POST http://localhost:3000/api/queue/seed-test-data \
+  -H "Authorization: Bearer <token>"
 
 Response: {
   "success": true,
@@ -106,6 +107,8 @@ Response: {
 #### **Content Aggregation Job** ✅
 ```bash
 curl -X POST http://localhost:3000/api/queue/test-content-fetch \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
   -d '{"action": "fetch-all-posts"}'
 
 Response: {"jobId": "10", "success": true}
@@ -131,7 +134,8 @@ Response: {"jobId": "10", "success": true}
 
 #### **Cached Posts Retrieval** ✅
 ```bash
-curl "http://localhost:3000/api/queue/cached-posts?limit=5"
+curl "http://localhost:3000/api/queue/cached-posts?limit=5" \
+  -H "Authorization: Bearer <token>"
 
 Response: {
   "success": true,

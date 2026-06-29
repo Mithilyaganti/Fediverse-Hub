@@ -142,7 +142,7 @@ class ContentAggregationService {
             for (const post of posts) {
                 try {
                     const normalized = this.normalizeMastodonPost(post, account.instance_url);
-                    await this.storePost(normalized);
+                    await this.storePostForUser(normalized, account.user_id);
                     stored++;
                 } catch (error) {
                     console.warn(`⚠️ Failed to store post ${post.id}:`, error.message);
@@ -221,7 +221,7 @@ class ContentAggregationService {
         for (const post of mockPosts) {
             try {
                 const normalized = this.normalizeMastodonPost(post, account.instance_url);
-                await this.storePost(normalized);
+                await this.storePostForUser(normalized, account.user_id);
                 stored++;
             } catch (error) {
                 console.warn(`⚠️ Failed to store mock post ${post.id}:`, error.message);
@@ -297,9 +297,10 @@ class ContentAggregationService {
      * @param {Object} post - Normalized post object
      * @returns {Promise<Object>} Stored post with ID
      */
-    async storePost(post) {
-        const client = await this.pool.connect();
-        
+    async storePost(post, client = null) {
+        const ownsClient = !client;
+        const db = client || await this.pool.connect();
+
         try {
             const query = `
                 INSERT INTO posts (
@@ -331,9 +332,59 @@ class ContentAggregationService {
                 post.replies_count, post.reblogs_count, post.favourites_count, post.published_at
             ];
 
-            const result = await client.query(query, values);
+            const result = await db.query(query, values);
             return result.rows[0];
 
+        } finally {
+            if (ownsClient) {
+                db.release();
+            }
+        }
+    }
+
+    /**
+     * Link a stored post to the user who ingested it
+     * @param {string} userId - User ID
+     * @param {string} postId - Stored post UUID
+     * @param {import('pg').PoolClient} [client] - Optional transaction client
+     * @returns {Promise<void>}
+     */
+    async linkPostToUser(userId, postId, client = null) {
+        const ownsClient = !client;
+        const db = client || await this.pool.connect();
+
+        try {
+            await db.query(
+                `INSERT INTO user_posts (user_id, post_id)
+                 VALUES ($1, $2)
+                 ON CONFLICT (user_id, post_id) DO NOTHING`,
+                [userId, postId]
+            );
+        } finally {
+            if (ownsClient) {
+                db.release();
+            }
+        }
+    }
+
+    /**
+     * Store a post and link it to the ingesting user in one transaction
+     * @param {Object} post - Normalized post object
+     * @param {string} userId - User ID who ingested the post
+     * @returns {Promise<Object>} Stored post with ID
+     */
+    async storePostForUser(post, userId) {
+        const client = await this.pool.connect();
+
+        try {
+            await client.query('BEGIN');
+            const storedPost = await this.storePost(post, client);
+            await this.linkPostToUser(userId, storedPost.id, client);
+            await client.query('COMMIT');
+            return storedPost;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
         } finally {
             client.release();
         }
@@ -384,6 +435,127 @@ class ContentAggregationService {
             const result = await client.query(query, [userId]);
             return result.rows;
 
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Get cached posts for a user's connected sources
+     * @param {string} userId - User ID
+     * @param {Object} options - Query options
+     * @returns {Promise<{posts: Array, total: number}>}
+     */
+    async getUserCachedPosts(userId, options = {}) {
+        const { limit = 20, offset = 0, platform = null, postId = null } = options;
+        const client = await this.pool.connect();
+
+        try {
+            const connectionCount = await client.query(
+                'SELECT COUNT(*)::int AS count FROM user_servers WHERE user_id = $1',
+                [userId]
+            );
+
+            if (connectionCount.rows[0].count === 0) {
+                return { posts: [], total: 0 };
+            }
+
+            const conditions = ['up.user_id = $1'];
+            const values = [userId];
+            let valueIndex = 2;
+
+            if (platform) {
+                conditions.push(`p.platform = $${valueIndex++}`);
+                values.push(platform.toLowerCase());
+            }
+
+            if (postId) {
+                conditions.push(`p.id = $${valueIndex++}`);
+                values.push(postId);
+            }
+
+            const whereClause = `WHERE ${conditions.join(' AND ')}`;
+            const joinClause = `
+                FROM posts p
+                INNER JOIN user_posts up ON p.id = up.post_id
+            `;
+
+            const countResult = await client.query(
+                `SELECT COUNT(*)::int AS total ${joinClause} ${whereClause}`,
+                values
+            );
+            const total = countResult.rows[0].total;
+
+            const postsResult = await client.query(
+                `SELECT
+                    p.id, p.original_id, p.platform, p.instance_url, p.author_username,
+                    p.author_display_name, p.author_avatar_url, p.content, p.content_html,
+                    p.url, p.in_reply_to_id, p.reblog_of_id, p.media_attachments, p.tags,
+                    p.mentions, p.visibility, p.sensitive, p.spoiler_text, p.replies_count,
+                    p.reblogs_count, p.favourites_count, p.published_at, p.created_at, p.updated_at
+                ${joinClause}
+                ${whereClause}
+                ORDER BY p.published_at DESC
+                LIMIT $${valueIndex++} OFFSET $${valueIndex++}`,
+                [...values, limit, offset]
+            );
+
+            return { posts: postsResult.rows, total };
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Get post statistics scoped to a user's connected sources
+     * @param {string} userId - User ID
+     * @returns {Promise<Object>}
+     */
+    async getUserPostsStats(userId) {
+        const client = await this.pool.connect();
+
+        try {
+            const joinClause = `
+                FROM posts p
+                INNER JOIN user_posts up ON p.id = up.post_id
+                WHERE up.user_id = $1
+            `;
+
+            const totalsResult = await client.query(`
+                SELECT
+                    COUNT(*)::int AS total_posts,
+                    COUNT(*) FILTER (WHERE p.published_at >= CURRENT_DATE)::int AS posts_today,
+                    COUNT(*) FILTER (WHERE p.published_at >= CURRENT_DATE - INTERVAL '7 days')::int AS posts_this_week,
+                    MAX(p.published_at) AS last_fetch
+                ${joinClause}
+            `, [userId]);
+
+            const platformResult = await client.query(`
+                SELECT p.platform, COUNT(*)::int AS count
+                ${joinClause}
+                GROUP BY p.platform
+            `, [userId]);
+
+            const connectionResult = await client.query(
+                'SELECT COUNT(*)::int AS count FROM user_servers WHERE user_id = $1',
+                [userId]
+            );
+
+            const postsByPlatform = { mastodon: 0, lemmy: 0, peertube: 0 };
+            for (const row of platformResult.rows) {
+                postsByPlatform[row.platform] = row.count;
+            }
+
+            const totals = totalsResult.rows[0];
+
+            return {
+                total_posts: totals.total_posts,
+                posts_by_platform: postsByPlatform,
+                posts_today: totals.posts_today,
+                posts_this_week: totals.posts_this_week,
+                last_fetch: totals.last_fetch,
+                connected_accounts: connectionResult.rows[0].count
+            };
         } finally {
             client.release();
         }

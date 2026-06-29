@@ -3,6 +3,7 @@ const router = express.Router();
 const { authenticateToken } = require('../middleware/auth');
 const {
     getTimeline,
+    getPost,
     getFeedSources,
     getFeedStats,
     refreshFeed
@@ -22,6 +23,13 @@ router.use(authenticateToken);
  * @query   max_id - Return posts older than this ID
  */
 router.get('/timeline', getTimeline);
+
+/**
+ * @route   GET /api/feed/posts/:postId
+ * @desc    Get a single post from the user's feed sources
+ * @access  Private
+ */
+router.get('/posts/:postId', getPost);
 
 /**
  * @route   GET /api/feed/sources

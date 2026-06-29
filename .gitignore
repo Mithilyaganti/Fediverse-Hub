@@ -120,6 +120,7 @@ public
 # Temporary folders
 tmp/
 temp/
+terminals/
 
 # Editor directories and files
 .vscode/

@@ -1,26 +1,41 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Activity, UserPlus } from 'lucide-react';
+import { Users, Activity, UserPlus, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
-import { ServerSelector } from '@/components/ServerSelector';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useAuth } from '@/hooks/useAuth';
 
 const Signup = () => {
-  const [selectedServer, setSelectedServer] = useState('');
-  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { signup } = useAuth();
 
-  const handleSignup = (e: React.FormEvent) => {
+  const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedServer && username && email && password && password === confirmPassword) {
-      // Mock signup - in real app, this would create account on the selected server
+    setError('');
+
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      await signup(email, password, displayName);
       navigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Signup failed');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -54,29 +69,16 @@ const Signup = () => {
             <p className="text-muted-foreground">Create your account on the federated network</p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Server Selection */}
-            <div className="space-y-4">
-              <ServerSelector 
-                selectedServer={selectedServer} 
-                onServerSelect={setSelectedServer} 
-              />
-            </div>
-
+          <div className="flex justify-center">
             {/* Signup Form */}
-            <Card className="p-6">
+            <Card className="p-6 w-full max-w-md">
               <form onSubmit={handleSignup} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="username">Username</Label>
-                  <Input
-                    id="username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Choose a username"
-                    required
-                  />
-                </div>
+                {error && (
+                  <div className="flex items-center space-x-2 text-destructive text-sm bg-destructive/10 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <span>{error}</span>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="email">Email</Label>
@@ -87,6 +89,19 @@ const Signup = () => {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Enter your email"
                     required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="displayName">Display Name (Optional)</Label>
+                  <Input
+                    id="displayName"
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Choose a display name"
+                    disabled={loading}
                   />
                 </div>
 
@@ -99,6 +114,7 @@ const Signup = () => {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Create a password"
                     required
+                    disabled={loading}
                   />
                 </div>
 
@@ -111,6 +127,7 @@ const Signup = () => {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Confirm your password"
                     required
+                    disabled={loading}
                   />
                   {password && confirmPassword && password !== confirmPassword && (
                     <p className="text-sm text-destructive">Passwords do not match</p>
@@ -120,10 +137,10 @@ const Signup = () => {
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={!selectedServer || !username || !email || !password || password !== confirmPassword}
+                  disabled={!email || !password || !confirmPassword || password !== confirmPassword || loading}
                 >
                   <UserPlus className="h-4 w-4 mr-2" />
-                  Create Account
+                  {loading ? 'Creating account...' : 'Create Account'}
                 </Button>
 
                 <div className="text-center">
@@ -132,6 +149,7 @@ const Signup = () => {
                     variant="link"
                     onClick={() => navigate('/login')}
                     className="text-muted-foreground"
+                    disabled={loading}
                   >
                     Already have an account? Sign in
                   </Button>

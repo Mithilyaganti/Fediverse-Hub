@@ -1,43 +1,76 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { RefreshCw, LogIn, Globe } from 'lucide-react';
 import { Post } from './Post';
 import { LoadingSpinner } from './LoadingSpinner';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { useAuth } from '@/hooks/useAuth';
+import { apiClient } from '@/lib/api';
+import { mapTimelinePost } from '@/lib/feed';
+import type { PostData } from '@/types/post';
 
-interface PostData {
-  id: string;
-  author: string;
-  content: string;
-  timestamp: string;
-  votes: number;
-  userVote?: 'up' | 'down' | null;
-  commentsCount: number;
-  platform: string;
-}
-
-// Mock API function - replace with actual API call
-const fetchPosts = async (page: number, limit: number = 10): Promise<PostData[]> => {
-  // Simulate API delay
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  const mockPosts: PostData[] = Array.from({ length: limit }, (_, i) => ({
-    id: `post-${page}-${i}`,
-    author: `user_${Math.floor(Math.random() * 1000)}`,
-    content: `This is post ${page * limit + i + 1}. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. ${Math.random() > 0.5 ? 'This is a longer post with more content to test the layout and see how it handles different content lengths.' : ''}`,
-    timestamp: new Date(Date.now() - Math.random() * 86400000 * 7).toISOString(),
-    votes: Math.floor(Math.random() * 200) - 50,
-    userVote: Math.random() > 0.7 ? (Math.random() > 0.5 ? 'up' : 'down') : null,
-    commentsCount: Math.floor(Math.random() * 50),
-    platform: ['mastodon', 'lemmy', 'peertube'][Math.floor(Math.random() * 3)]
-  }));
-  
-  return mockPosts;
-};
+const PAGE_SIZE = 10;
 
 export const Feed = () => {
+  const { isAuthenticated, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const [posts, setPosts] = useState<PostData[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const [page, setPage] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState('');
+  const [connectedAccounts, setConnectedAccounts] = useState(0);
   const observer = useRef<IntersectionObserver | null>(null);
+  const loadingRef = useRef(false);
+
+  const loadPosts = useCallback(async (currentOffset: number, replace = false) => {
+    if (!isAuthenticated || loadingRef.current) return;
+
+    loadingRef.current = true;
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await apiClient.getTimeline({
+        limit: PAGE_SIZE,
+        offset: currentOffset,
+      });
+
+      const mappedPosts = response.posts.map(mapTimelinePost);
+
+      setPosts(prev => replace ? mappedPosts : [...prev, ...mappedPosts]);
+      setOffset(currentOffset + mappedPosts.length);
+      setHasMore(response.pagination.has_more);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load feed');
+    } finally {
+      setLoading(false);
+      loadingRef.current = false;
+    }
+  }, [isAuthenticated]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setError('');
+
+    try {
+      await apiClient.refreshFeed();
+      setPosts([]);
+      setOffset(0);
+      setHasMore(true);
+      await loadPosts(0, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to refresh feed');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const loadMorePosts = useCallback(() => {
+    loadPosts(offset);
+  }, [loadPosts, offset]);
 
   const lastPostElementRef = useCallback((node: HTMLDivElement | null) => {
     if (loading) return;
@@ -48,92 +81,103 @@ export const Feed = () => {
       }
     });
     if (node) observer.current.observe(node);
-  }, [loading, hasMore]);
-
-  const loadMorePosts = async () => {
-    if (loading) return;
-    setLoading(true);
-    
-    try {
-      const newPosts = await fetchPosts(page);
-      if (newPosts.length === 0) {
-        setHasMore(false);
-      } else {
-        setPosts(prev => [...prev, ...newPosts]);
-        setPage(prev => prev + 1);
-      }
-    } catch (error) {
-      console.error('Failed to load posts:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVote = (postId: string, voteType: 'up' | 'down') => {
-    setPosts(prev => prev.map(post => {
-      if (post.id === postId) {
-        const currentVote = post.userVote;
-        let newVote: 'up' | 'down' | null = voteType;
-        let voteChange = 0;
-
-        if (currentVote === voteType) {
-          // Remove vote
-          newVote = null;
-          voteChange = voteType === 'up' ? -1 : 1;
-        } else if (currentVote === null) {
-          // Add vote
-          voteChange = voteType === 'up' ? 1 : -1;
-        } else {
-          // Change vote
-          voteChange = voteType === 'up' ? 2 : -2;
-        }
-
-        return {
-          ...post,
-          userVote: newVote,
-          votes: post.votes + voteChange
-        };
-      }
-      return post;
-    }));
-  };
-
-  const handleLike = (postId: string) => {
-    console.log(`Liked post ${postId}`);
-    // In a real app, this would send a like to the server
-  };
-
-  const handleRetweet = (postId: string) => {
-    console.log(`Retweeted post ${postId}`);
-    // In a real app, this would retweet the post
-  };
+  }, [loading, hasMore, loadMorePosts]);
 
   useEffect(() => {
-    loadMorePosts();
-  }, []);
+    if (!isAuthenticated) return;
+
+    apiClient.getFeedStats()
+      .then(stats => setConnectedAccounts(stats.connected_accounts))
+      .catch(() => setConnectedAccounts(0));
+
+    setPosts([]);
+    setOffset(0);
+    setHasMore(true);
+    loadPosts(0, true);
+  }, [isAuthenticated, loadPosts]);
+
+  if (authLoading) {
+    return (
+      <div className="flex justify-center py-16">
+        <LoadingSpinner />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="max-w-2xl mx-auto p-4">
+        <Card className="p-8 text-center space-y-4">
+          <h2 className="text-xl font-semibold text-foreground">Sign in to view your feed</h2>
+          <p className="text-muted-foreground">
+            Your aggregated timeline is loaded from connected Fediverse accounts after you log in.
+          </p>
+          <Button onClick={() => navigate('/login')}>
+            <LogIn className="h-4 w-4 mr-2" />
+            Sign In
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-4 p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-muted-foreground">
+          {connectedAccounts > 0
+            ? `${connectedAccounts} connected account${connectedAccounts === 1 ? '' : 's'}`
+            : 'No Fediverse accounts connected yet'}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleRefresh}
+          disabled={refreshing || connectedAccounts === 0}
+        >
+          <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Refreshing...' : 'Refresh Feed'}
+        </Button>
+      </div>
+
+      {error && (
+        <Card className="p-4 text-sm text-destructive bg-destructive/10 border-destructive/20">
+          {error}
+        </Card>
+      )}
+
+      {!loading && posts.length === 0 && !error && (
+        <Card className="p-8 text-center space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">No posts in your timeline</h2>
+          <p className="text-muted-foreground">
+            {connectedAccounts === 0
+              ? 'Connect a Mastodon account to start aggregating posts into your feed.'
+              : 'Click Refresh Feed to fetch the latest posts from your connected accounts.'}
+          </p>
+          {connectedAccounts === 0 && (
+            <Button onClick={() => navigate('/connections')}>
+              <Globe className="h-4 w-4 mr-2" />
+              Connect Mastodon Account
+            </Button>
+          )}
+        </Card>
+      )}
+
       {posts.map((post, index) => (
         <div
           key={post.id}
           ref={index === posts.length - 1 ? lastPostElementRef : null}
         >
-          <Post
-            post={post}
-            onVote={handleVote}
-            onLike={handleLike}
-            onRetweet={handleRetweet}
-          />
+          <Post post={post} />
         </div>
       ))}
-      
+
       {loading && (
         <div className="flex justify-center py-8">
           <LoadingSpinner />
         </div>
       )}
-      
+
       {!hasMore && posts.length > 0 && (
         <div className="text-center py-8 text-muted-foreground">
           You've reached the end of the feed!

@@ -22,8 +22,8 @@
 #### 3. **API Integration** 🔌
 - **Queue Routes:** `backend/src/routes/queue.js`
 - **Queue Controller:** `backend/src/controllers/queueController.js` 
-- **Test Endpoint:** `POST /api/queue/test-simple` (no auth required for testing)
-- **Protected Endpoints:** Stats, cleanup, bulk operations (require authentication)
+- **Test Endpoint:** `POST /api/queue/test-simple` (requires authentication; disabled when `NODE_ENV=production`)
+- **Protected Endpoints:** Stats (authenticated, all environments); cleanup and bulk operations (dev-only, authenticated)
 
 #### 4. **Redis Integration** 📊
 - **Connection Configuration:** Uses Docker Redis service
@@ -84,6 +84,7 @@ this.workers.contentAggregation = new Worker('content-aggregation', async (job) 
 #### **Basic Job Creation** ✅
 ```bash
 curl -X POST http://localhost:3000/api/queue/test-simple \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"data": "Testing fixed queue"}'
 
@@ -93,6 +94,7 @@ Response: {"success":true,"jobId":"8","delay":0}
 #### **Delayed Job Creation** ✅
 ```bash
 curl -X POST http://localhost:3000/api/queue/test-simple \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"data": "Testing delayed job - FIXED!", "delay": 2000}'
 

@@ -79,6 +79,16 @@ CREATE TABLE IF NOT EXISTS posts (
     UNIQUE(original_id, platform, instance_url)
 );
 
+-- User-post junction table (scopes ingested posts per user).
+-- Pre-existing posts rows are not backfilled; users must refresh their feed to populate links.
+CREATE TABLE IF NOT EXISTS user_posts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    ingested_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, post_id)
+);
+
 -- Comments table (for local comments on aggregated posts)
 CREATE TABLE IF NOT EXISTS comments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -142,6 +152,9 @@ CREATE INDEX IF NOT EXISTS idx_user_servers_platform ON user_servers(platform);
 CREATE INDEX IF NOT EXISTS idx_posts_platform_instance ON posts(platform, instance_url);
 CREATE INDEX IF NOT EXISTS idx_posts_published_at ON posts(published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_author_username ON posts(author_username);
+CREATE INDEX IF NOT EXISTS idx_user_posts_user_id ON user_posts(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_posts_post_id ON user_posts(post_id);
+CREATE INDEX IF NOT EXISTS idx_user_posts_user_ingested ON user_posts(user_id, ingested_at DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_post_id ON comments(post_id);
 CREATE INDEX IF NOT EXISTS idx_comments_parent_id ON comments(parent_comment_id);
 CREATE INDEX IF NOT EXISTS idx_comments_author ON comments(author_user_id);

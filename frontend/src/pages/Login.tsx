@@ -1,24 +1,33 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Activity, LogIn } from 'lucide-react';
+import { Users, Activity, LogIn, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
-import { ServerSelector } from '@/components/ServerSelector';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useAuth } from '@/hooks/useAuth';
 
 const Login = () => {
-  const [selectedServer, setSelectedServer] = useState('');
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { login } = useAuth();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedServer && username && password) {
-      // Mock login - in real app, this would authenticate with the selected server
+    setError('');
+    setLoading(true);
+
+    try {
+      await login(email, password);
       navigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -52,27 +61,27 @@ const Login = () => {
             <p className="text-muted-foreground">Sign in to your federated account</p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Server Selection */}
-            <div className="space-y-4">
-              <ServerSelector 
-                selectedServer={selectedServer} 
-                onServerSelect={setSelectedServer} 
-              />
-            </div>
-
+          <div className="flex justify-center">
             {/* Login Form */}
-            <Card className="p-6">
+            <Card className="p-6 w-full max-w-md">
               <form onSubmit={handleLogin} className="space-y-4">
+                {error && (
+                  <div className="flex items-center space-x-2 text-destructive text-sm bg-destructive/10 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 <div className="space-y-2">
-                  <Label htmlFor="username">Username</Label>
+                  <Label htmlFor="email">Email</Label>
                   <Input
-                    id="username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter your username"
+                    id="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter your email"
                     required
+                    disabled={loading}
                   />
                 </div>
 
@@ -85,16 +94,17 @@ const Login = () => {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
                     required
+                    disabled={loading}
                   />
                 </div>
 
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={!selectedServer || !username || !password}
+                  disabled={!email || !password || loading}
                 >
                   <LogIn className="h-4 w-4 mr-2" />
-                  Sign In
+                  {loading ? 'Signing in...' : 'Sign In'}
                 </Button>
 
                 <div className="text-center">
@@ -103,6 +113,7 @@ const Login = () => {
                     variant="link"
                     onClick={() => navigate('/signup')}
                     className="text-muted-foreground"
+                    disabled={loading}
                   >
                     Don't have an account? Sign up
                   </Button>

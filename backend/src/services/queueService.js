@@ -162,9 +162,9 @@ class QueueService {
                 
                 case 'sync-timeline':
                     console.log(`🔄 Syncing timeline for user ${userId}...`);
-                    await this.simulateAsyncWork(1500);
+                    const syncResult = await this.contentAggregationService.fetchPostsForUser(userId, { limit: 20 });
                     console.log(`✅ Timeline synced for user ${userId}`);
-                    return { success: true, processedAt: new Date() };
+                    return { success: true, processedAt: new Date(), ...syncResult };
                 
                 default:
                     console.log(`ℹ️ Unknown content aggregation action: ${action}`);

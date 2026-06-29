@@ -76,6 +76,10 @@ async function startServer() {
         // Initialize Redis cache
         try {
             await cacheService.connect();
+            const flushedTimelineKeys = await cacheService.deleteByPrefix('timeline:');
+            if (flushedTimelineKeys > 0) {
+                console.log(`🧹 Cleared ${flushedTimelineKeys} stale timeline cache entries`);
+            }
             console.log('🔗 Cache service initialized successfully');
         } catch (error) {
             console.warn('⚠️  Cache service failed to initialize (continuing without cache):', error.message);

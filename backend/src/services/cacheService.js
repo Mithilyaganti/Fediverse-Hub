@@ -146,6 +146,29 @@ class CacheService {
     }
 
     /**
+     * Delete all keys matching a prefix
+     * @param {string} prefix - Key prefix to match
+     * @returns {Promise<number>} Number of keys deleted
+     */
+    async deleteByPrefix(prefix) {
+        try {
+            if (!this.isReady()) {
+                return 0;
+            }
+
+            let deleted = 0;
+            for await (const key of this.client.scanIterator({ MATCH: `${prefix}*`, COUNT: 100 })) {
+                await this.client.del(key);
+                deleted++;
+            }
+            return deleted;
+        } catch (error) {
+            console.error('Redis deleteByPrefix error for prefix', prefix, ':', error);
+            return 0;
+        }
+    }
+
+    /**
      * Check if key exists in cache
      * @param {string} key - Cache key to check
      * @returns {Promise<boolean>} Whether key exists

@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
+const ContentAggregationService = require('./contentAggregationService');
 
 class TestDataSeeder {
     constructor() {
@@ -123,12 +124,17 @@ class TestDataSeeder {
     }
 
     /**
-     * Create test posts in the database for development
+     * Create test posts in the database for development, linked to the test user
+     * @param {string} userId - Test user who ingested the posts
      */
-    async seedTestPosts() {
+    async seedTestPosts(userId) {
+        if (!userId) {
+            throw new Error('userId is required to seed scoped test posts');
+        }
+
         console.log('📝 Seeding test posts...');
-        const client = await this.pool.connect();
-        
+        const contentService = new ContentAggregationService();
+
         try {
             const testPosts = [
                 {
@@ -196,31 +202,22 @@ class TestDataSeeder {
                 }
             ];
 
+            let storedCount = 0;
             for (const post of testPosts) {
-                await client.query(`
-                    INSERT INTO posts (
-                        original_id, platform, instance_url, author_username, author_display_name,
-                        author_avatar_url, content, content_html, url, in_reply_to_id, reblog_of_id,
-                        media_attachments, tags, mentions, visibility, sensitive, spoiler_text,
-                        replies_count, reblogs_count, favourites_count, published_at
-                    ) VALUES (
-                        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
-                    )
-                    ON CONFLICT (original_id, platform, instance_url) DO NOTHING
-                `, [
-                    post.original_id, post.platform, post.instance_url, post.author_username,
-                    post.author_display_name, post.author_avatar_url, post.content, post.content_html,
-                    post.url, post.in_reply_to_id, post.reblog_of_id, post.media_attachments,
-                    post.tags, post.mentions, post.visibility, post.sensitive, post.spoiler_text,
-                    post.replies_count, post.reblogs_count, post.favourites_count, post.published_at
-                ]);
+                await contentService.storePostForUser({
+                    ...post,
+                    in_reply_to_id: null,
+                    reblog_of_id: null
+                }, userId);
+                storedCount++;
             }
 
             console.log('✅ Test posts seeded successfully');
-            return { success: true, postsCount: testPosts.length };
+            return { success: true, postsCount: storedCount };
 
-        } finally {
-            client.release();
+        } catch (error) {
+            console.error('❌ Error seeding test posts:', error);
+            throw error;
         }
     }
 

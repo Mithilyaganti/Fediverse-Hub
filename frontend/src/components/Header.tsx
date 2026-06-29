@@ -1,8 +1,29 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Users, Activity } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { ProfileButton } from './ProfileButton';
+import { useAuth } from '@/hooks/useAuth';
+import { apiClient } from '@/lib/api';
 
 export const Header = () => {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const [connectionCount, setConnectionCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setConnectionCount(0);
+      return;
+    }
+
+    apiClient.getFeedSources()
+      .then(sources => setConnectionCount(sources.total_connections))
+      .catch(() => setConnectionCount(0));
+  }, [isAuthenticated]);
+
+  const isConnected = isAuthenticated && connectionCount > 0;
+
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container flex h-16 items-center justify-between">
@@ -19,14 +40,27 @@ export const Header = () => {
             </div>
           </div>
         </div>
-        
+
         <div className="flex items-center space-x-4">
-          <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => isAuthenticated && navigate('/connections')}
+            className={`flex items-center space-x-2 ${isAuthenticated ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}
+            disabled={!isAuthenticated}
+          >
             <div className="text-sm text-muted-foreground">
-              Connected to Fediverse
+              {!isAuthenticated
+                ? 'Not signed in'
+                : isConnected
+                  ? `${connectionCount} account${connectionCount === 1 ? '' : 's'} connected`
+                  : 'No accounts connected'}
             </div>
-            <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-          </div>
+            <div
+              className={`h-2 w-2 rounded-full ${
+                isConnected ? 'bg-green-500 animate-pulse' : 'bg-muted-foreground/40'
+              }`}
+            />
+          </button>
           <ThemeToggle />
         </div>
       </div>

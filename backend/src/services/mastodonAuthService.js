@@ -330,26 +330,6 @@ class MastodonAuthService {
     }
 
     /**
-     * Verify OAuth state parameter
-     * @param {string} state - State parameter from callback
-     * @returns {Promise<Object|null>} State data if valid, null if invalid/expired
-     */
-    async verifyState(state) {
-        const stateData = await getOne(`
-            SELECT user_id, platform, expires_at, created_at
-            FROM oauth_states 
-            WHERE state = $1 AND platform = 'mastodon' AND expires_at > CURRENT_TIMESTAMP
-        `, [state]);
-
-        if (stateData) {
-            // Clean up used state
-            await query('DELETE FROM oauth_states WHERE state = $1', [state]);
-        }
-
-        return stateData;
-    }
-
-    /**
      * Get app credentials for instance
      * @param {string} instanceUrl - Mastodon instance URL
      * @returns {Promise<Object|null>} App credentials if found

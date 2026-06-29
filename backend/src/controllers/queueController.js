@@ -95,7 +95,7 @@ class QueueController {
         try {
             const seeder = new TestDataSeeder();
             const result = await seeder.seedTestData();
-            const postsResult = await seeder.seedTestPosts();
+            const postsResult = await seeder.seedTestPosts(result.testUserId);
             
             res.json({
                 success: true,

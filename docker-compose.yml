@@ -36,7 +36,11 @@ services:
       - PORT=3000
       - DATABASE_URL=postgres://fedistream:fedistreampass@postgres:5432/fedistream
       - REDIS_URL=redis://redis:6379
+      # Replace JWT_SECRET with a strong random value before deploying
       - JWT_SECRET=your_jwt_secret_here
+      - FRONTEND_URL=http://localhost:5173
+      - MASTODON_REDIRECT_URI=http://localhost:3000/api/auth/mastodon/callback
+      # NODE_ENV is intentionally unset for local dev; set to production in real deployments
     depends_on:
       - postgres
       - redis
